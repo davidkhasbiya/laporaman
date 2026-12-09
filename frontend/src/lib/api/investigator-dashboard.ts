@@ -739,3 +739,154 @@ export async function getInvestigatorReports(
     return { ok: false, message: "Backend belum dapat dihubungi untuk memuat daftar laporan." };
   }
 }
+
+export type VirusTotalAnalysisStats = {
+  malicious: number;
+  suspicious: number;
+  harmless: number;
+  undetected: number;
+  timeout: number;
+};
+
+export type VirusTotalCheckResult = {
+  domain: string;
+  found: boolean;
+  reputation: number | null;
+  stats: VirusTotalAnalysisStats | null;
+  lastAnalysisDate: string | null;
+  registrar?: string;
+};
+
+export type VirusTotalCheckOutcome =
+  | { ok: true; data: VirusTotalCheckResult }
+  | { ok: false; message: string; retryable: boolean };
+
+export async function checkInvestigatorVirusTotal(
+  accessToken: string,
+  domain: string,
+  signal?: AbortSignal,
+): Promise<VirusTotalCheckOutcome> {
+  const baseUrl = getApiBaseUrl();
+  if (!baseUrl) {
+    return { ok: false, message: "URL API backend belum dikonfigurasi.", retryable: false };
+  }
+
+  try {
+    const response = await fetch(`${baseUrl}/investigator/virustotal/check`, {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ domain }),
+      signal,
+    });
+
+    if (!response.ok) {
+      if (response.status === 400) {
+        return {
+          ok: false,
+          message: "Domain tidak valid. Pastikan format nama domain benar (contoh: example.com).",
+          retryable: false,
+        };
+      }
+      if (response.status === 401) {
+        return {
+          ok: false,
+          message: "Sesi login tidak valid. Silakan masuk kembali.",
+          retryable: false,
+        };
+      }
+      if (response.status === 403) {
+        return {
+          ok: false,
+          message: "Akses ditolak. Fitur ini hanya tersedia untuk Investigator.",
+          retryable: false,
+        };
+      }
+      if (response.status === 404) {
+        return {
+          ok: false,
+          message: "Laporan domain tidak ditemukan pada VirusTotal.",
+          retryable: false,
+        };
+      }
+      if (response.status === 429) {
+        return {
+          ok: false,
+          message: "Batas permintaan VirusTotal tercapai. Silakan coba beberapa saat lagi.",
+          retryable: true,
+        };
+      }
+      if (response.status === 504) {
+        return {
+          ok: false,
+          message: "Permintaan ke VirusTotal melebihi batas waktu. Silakan coba lagi.",
+          retryable: true,
+        };
+      }
+      if (response.status === 503) {
+        return {
+          ok: false,
+          message: "Layanan VirusTotal sedang tidak tersedia. Silakan coba lagi nanti.",
+          retryable: true,
+        };
+      }
+      return {
+        ok: false,
+        message: "Pemeriksaan VirusTotal belum dapat diproses. Silakan coba lagi.",
+        retryable: true,
+      };
+    }
+
+    const payload: unknown = await response.json();
+    if (!isRecord(payload) || payload.success !== true || !isRecord(payload.data)) {
+      return {
+        ok: false,
+        message: "Format hasil VirusTotal dari backend belum sesuai.",
+        retryable: true,
+      };
+    }
+
+    const data = payload.data;
+    const rawStats = isRecord(data.last_analysis_stats) ? data.last_analysis_stats : null;
+    const stats: VirusTotalAnalysisStats | null =
+      rawStats &&
+      isCount(rawStats.malicious) &&
+      isCount(rawStats.suspicious) &&
+      isCount(rawStats.harmless) &&
+      isCount(rawStats.undetected) &&
+      isCount(rawStats.timeout)
+        ? {
+            malicious: rawStats.malicious,
+            suspicious: rawStats.suspicious,
+            harmless: rawStats.harmless,
+            undetected: rawStats.undetected,
+            timeout: rawStats.timeout,
+          }
+        : null;
+
+    return {
+      ok: true,
+      data: {
+        domain: typeof data.domain === "string" && data.domain ? data.domain : domain,
+        found: data.found === true,
+        reputation: typeof data.reputation === "number" ? data.reputation : null,
+        stats,
+        lastAnalysisDate:
+          typeof data.last_analysis_date === "string" ? data.last_analysis_date : null,
+        registrar: typeof data.registrar === "string" ? data.registrar : undefined,
+      },
+    };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return { ok: false, message: "Permintaan pemeriksaan VirusTotal dibatalkan.", retryable: true };
+    }
+    return {
+      ok: false,
+      message: "Backend belum dapat dihubungi untuk memeriksa domain.",
+      retryable: true,
+    };
+  }
+}

@@ -12,6 +12,7 @@ import (
 	"laporaman/backend/internal/investigator"
 	"laporaman/backend/internal/reports"
 	"laporaman/backend/internal/repository/supabase"
+	"laporaman/backend/internal/virustotal"
 	"laporaman/backend/internal/websitecheck"
 )
 
@@ -52,7 +53,12 @@ func main() {
 	router.POST("/api/v1/reports/track", reportHandler.Track)
 	router.GET("/api/v1/reports/me", reportHandler.ListMine)
 	router.GET("/api/v1/reports/:id", reportHandler.GetMine)
-	investigatorService := investigator.NewService(repository, repository)
+	vtClient := virustotal.NewClient(os.Getenv("VIRUSTOTAL_API_KEY"))
+	investigatorService := investigator.NewService(
+		repository,
+		repository,
+		investigator.WithVirusTotalProvider(vtClient),
+	)
 	investigatorHandler := handler.NewInvestigatorDashboardHandler(investigatorService)
 	router.GET(
 		"/api/v1/investigator/dashboard",
@@ -63,6 +69,7 @@ func main() {
 	router.PATCH("/api/v1/investigator/reports/:id/review", investigatorHandler.UpdateReview)
 	router.GET("/api/v1/investigator/candidates", investigatorHandler.ListCandidates)
 	router.GET("/api/v1/investigator/candidates/:domain", investigatorHandler.GetCandidate)
+	router.POST("/api/v1/investigator/virustotal/check", investigatorHandler.CheckVirusTotal)
 
 	port := strings.TrimSpace(os.Getenv("PORT"))
 	if port == "" {

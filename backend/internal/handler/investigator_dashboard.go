@@ -21,6 +21,11 @@ type InvestigatorDashboardService interface {
 	UpdateReportReview(context.Context, string, string, investigator.UpdateReviewRequest) (investigator.ReviewUpdate, error)
 	ListCandidates(context.Context, string, investigator.CandidateListFilter) (investigator.CandidatePage, error)
 	Candidate(context.Context, string, string) (investigator.WebsiteCandidateDetail, error)
+	CheckVirusTotal(context.Context, string, string) (investigator.VirusTotalCheckResult, error)
+}
+
+type virusTotalCheckRequest struct {
+	Domain string `json:"domain"`
 }
 
 type InvestigatorDashboardHandler struct {
@@ -175,6 +180,32 @@ func (handler *InvestigatorDashboardHandler) UpdateReview(c *gin.Context) {
 	writeInvestigatorResult(c, result, err, "Status laporan berhasil diperbarui.")
 }
 
+func (handler *InvestigatorDashboardHandler) CheckVirusTotal(c *gin.Context) {
+	accessToken, err := requiredBearerToken(c.GetHeader("Authorization"))
+	if err != nil {
+		writeError(c, http.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk kembali untuk mengakses fitur Investigator.")
+		return
+	}
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	var request virusTotalCheckRequest
+	if err := decoder.Decode(&request); err != nil {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Request pemeriksaan domain belum valid.")
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Kirim satu objek JSON untuk pemeriksaan domain.")
+		return
+	}
+
+	requestContext, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+	result, err := handler.service.CheckVirusTotal(requestContext, accessToken, request.Domain)
+	writeInvestigatorResult(c, result, err, "Pemeriksaan VirusTotal selesai.")
+}
+
 func writeInvestigatorResult(c *gin.Context, result any, err error, successMessage string) {
 	switch {
 	case errors.Is(err, investigator.ErrInvalidReportID):
@@ -200,6 +231,18 @@ func writeInvestigatorResult(c *gin.Context, result any, err error, successMessa
 		return
 	case errors.Is(err, investigator.ErrNotFound):
 		writeError(c, http.StatusNotFound, "REPORT_NOT_FOUND", "Laporan tidak ditemukan.")
+		return
+	case errors.Is(err, investigator.ErrVirusTotalNotFound):
+		writeError(c, http.StatusNotFound, "VIRUSTOTAL_NOT_FOUND", "Laporan domain tidak ditemukan pada VirusTotal.")
+		return
+	case errors.Is(err, investigator.ErrVirusTotalRateLimited):
+		writeError(c, http.StatusTooManyRequests, "VIRUSTOTAL_RATE_LIMITED", "Batas permintaan VirusTotal tercapai. Silakan coba beberapa saat lagi.")
+		return
+	case errors.Is(err, investigator.ErrVirusTotalTimeout):
+		writeError(c, http.StatusGatewayTimeout, "VIRUSTOTAL_TIMEOUT", "Permintaan ke VirusTotal melebihi batas waktu.")
+		return
+	case errors.Is(err, investigator.ErrVirusTotalUnavailable):
+		writeError(c, http.StatusServiceUnavailable, "VIRUSTOTAL_UNAVAILABLE", "Layanan VirusTotal sedang tidak tersedia.")
 		return
 	case err != nil:
 		writeError(c, http.StatusServiceUnavailable, "DASHBOARD_UNAVAILABLE", "Data dashboard belum dapat dimuat. Silakan coba kembali.")

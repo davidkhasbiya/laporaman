@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"laporaman/backend/internal/reports"
+	"laporaman/backend/internal/virustotal"
 	"laporaman/backend/internal/websitecheck"
 )
 
@@ -22,6 +23,10 @@ var (
 	ErrInvalidReview          = errors.New("investigator report review request is invalid")
 	ErrConflict               = errors.New("investigator report status has changed")
 	ErrInvalidCandidateDomain = errors.New("investigator candidate domain is invalid")
+	ErrVirusTotalNotFound     = errors.New("virustotal domain report was not found")
+	ErrVirusTotalRateLimited  = errors.New("virustotal rate limit exceeded")
+	ErrVirusTotalTimeout      = errors.New("virustotal request timed out")
+	ErrVirusTotalUnavailable  = errors.New("virustotal service is unavailable")
 )
 
 var reportIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -176,13 +181,43 @@ type IdentityProvider interface {
 	VerifyAccessToken(context.Context, string) (reports.Identity, error)
 }
 
+type VirusTotalProvider interface {
+	GetDomain(context.Context, string) (virustotal.DomainReport, error)
+}
+
+type VirusTotalCheckResult struct {
+	Domain           string                   `json:"domain"`
+	Found            bool                     `json:"found"`
+	Reputation       int                      `json:"reputation"`
+	Stats            virustotal.AnalysisStats `json:"last_analysis_stats"`
+	LastAnalysisDate *time.Time               `json:"last_analysis_date,omitempty"`
+	Categories       map[string]string        `json:"categories,omitempty"`
+	Registrar        string                   `json:"registrar,omitempty"`
+	TotalVotes       *virustotal.TotalVotes   `json:"total_votes,omitempty"`
+}
+
+type ServiceOption func(*Service)
+
+func WithVirusTotalProvider(provider VirusTotalProvider) ServiceOption {
+	return func(service *Service) {
+		service.virusTotal = provider
+	}
+}
+
 type Service struct {
 	repository Repository
 	identities IdentityProvider
+	virusTotal VirusTotalProvider
 }
 
-func NewService(repository Repository, identities IdentityProvider) *Service {
-	return &Service{repository: repository, identities: identities}
+func NewService(repository Repository, identities IdentityProvider, opts ...ServiceOption) *Service {
+	service := &Service{repository: repository, identities: identities}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(service)
+		}
+	}
+	return service
 }
 
 func (service *Service) Dashboard(ctx context.Context, accessToken string) (DashboardData, error) {
@@ -479,4 +514,77 @@ func (service *Service) investigatorIdentity(ctx context.Context, accessToken st
 		return reports.Identity{}, ErrForbidden
 	}
 	return identity, nil
+}
+
+func (service *Service) CheckVirusTotal(
+	ctx context.Context,
+	accessToken string,
+	rawDomain string,
+) (VirusTotalCheckResult, error) {
+	if _, err := service.investigatorIdentity(ctx, accessToken); err != nil {
+		return VirusTotalCheckResult{}, err
+	}
+
+	domain, err := normalizeVirusTotalDomain(rawDomain)
+	if err != nil {
+		return VirusTotalCheckResult{}, ErrInvalidCandidateDomain
+	}
+
+	if service.virusTotal == nil {
+		return VirusTotalCheckResult{}, ErrVirusTotalUnavailable
+	}
+
+	report, err := service.virusTotal.GetDomain(ctx, domain)
+	if err != nil {
+		switch {
+		case errors.Is(err, virustotal.ErrNotFound):
+			return VirusTotalCheckResult{}, ErrVirusTotalNotFound
+		case errors.Is(err, virustotal.ErrRateLimited):
+			return VirusTotalCheckResult{}, ErrVirusTotalRateLimited
+		case errors.Is(err, virustotal.ErrTimeout):
+			return VirusTotalCheckResult{}, ErrVirusTotalTimeout
+		case errors.Is(err, virustotal.ErrInvalidRequest):
+			return VirusTotalCheckResult{}, ErrInvalidCandidateDomain
+		default:
+			return VirusTotalCheckResult{}, ErrVirusTotalUnavailable
+		}
+	}
+
+	var lastAnalysisDate *time.Time
+	if report.LastAnalysisDate > 0 {
+		t := time.Unix(report.LastAnalysisDate, 0).UTC()
+		lastAnalysisDate = &t
+	}
+
+	resultDomain := strings.TrimSpace(report.Domain)
+	if resultDomain == "" {
+		resultDomain = domain
+	}
+
+	return VirusTotalCheckResult{
+		Domain:           resultDomain,
+		Found:            true,
+		Reputation:       report.Reputation,
+		Stats:            report.Stats,
+		LastAnalysisDate: lastAnalysisDate,
+		Categories:       report.Categories,
+		Registrar:        report.Registrar,
+		TotalVotes:       report.TotalVotes,
+	}, nil
+}
+
+func normalizeVirusTotalDomain(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", ErrInvalidCandidateDomain
+	}
+	candidate := trimmed
+	if !strings.Contains(trimmed, "://") {
+		candidate = "https://" + trimmed
+	}
+	target, err := websitecheck.NormalizeTarget(candidate)
+	if err != nil {
+		return "", err
+	}
+	return target.Domain, nil
 }

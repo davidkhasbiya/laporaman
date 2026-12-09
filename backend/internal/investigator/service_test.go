@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"laporaman/backend/internal/reports"
+	"laporaman/backend/internal/virustotal"
 )
 
 type dashboardRepository struct {
@@ -498,4 +499,115 @@ func TestUpdateReportReviewRejectsUnauthorizedInvalidIDAndInvalidTransitions(t *
 			}
 		})
 	}
+}
+
+type fakeVirusTotalProvider struct {
+	called bool
+	domain string
+	report virustotal.DomainReport
+	err    error
+}
+
+func (f *fakeVirusTotalProvider) GetDomain(_ context.Context, domain string) (virustotal.DomainReport, error) {
+	f.called = true
+	f.domain = domain
+	if f.err != nil {
+		return virustotal.DomainReport{}, f.err
+	}
+	return f.report, nil
+}
+
+func TestCheckVirusTotalSuccess(t *testing.T) {
+	provider := &fakeVirusTotalProvider{
+		report: virustotal.DomainReport{
+			Domain:     "example.com",
+			Reputation: -5,
+			Stats: virustotal.AnalysisStats{
+				Malicious:  2,
+				Suspicious: 1,
+				Harmless:   50,
+				Undetected: 10,
+			},
+			LastAnalysisDate: 1700000000,
+		},
+	}
+	verifier := &identityVerifier{identity: reports.Identity{Role: "investigator"}}
+	svc := NewService(&dashboardRepository{}, verifier, WithVirusTotalProvider(provider))
+
+	res, err := svc.CheckVirusTotal(context.Background(), "valid-token", "https://Example.COM/path")
+	if err != nil {
+		t.Fatalf("CheckVirusTotal returned error: %v", err)
+	}
+	if !provider.called || provider.domain != "example.com" {
+		t.Fatalf("provider called=%v domain=%q, want called=true domain=example.com", provider.called, provider.domain)
+	}
+	if res.Domain != "example.com" || !res.Found || res.Reputation != -5 || res.Stats.Malicious != 2 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	if res.LastAnalysisDate == nil || res.LastAnalysisDate.Unix() != 1700000000 {
+		t.Fatalf("unexpected LastAnalysisDate: %v", res.LastAnalysisDate)
+	}
+}
+
+func TestCheckVirusTotalInvalidDomain(t *testing.T) {
+	provider := &fakeVirusTotalProvider{}
+	verifier := &identityVerifier{identity: reports.Identity{Role: "investigator"}}
+	svc := NewService(&dashboardRepository{}, verifier, WithVirusTotalProvider(provider))
+
+	for _, raw := range []string{"", "localhost", "127.0.0.1", "not a domain"} {
+		_, err := svc.CheckVirusTotal(context.Background(), "valid-token", raw)
+		if !errors.Is(err, ErrInvalidCandidateDomain) {
+			t.Fatalf("domain %q: error = %v, want ErrInvalidCandidateDomain", raw, err)
+		}
+		if provider.called {
+			t.Fatalf("provider should not be called for invalid domain %q", raw)
+		}
+	}
+}
+
+func TestCheckVirusTotalProviderErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		vtErr   error
+		wantErr error
+	}{
+		{name: "not found", vtErr: virustotal.ErrNotFound, wantErr: ErrVirusTotalNotFound},
+		{name: "rate limited", vtErr: virustotal.ErrRateLimited, wantErr: ErrVirusTotalRateLimited},
+		{name: "timeout", vtErr: virustotal.ErrTimeout, wantErr: ErrVirusTotalTimeout},
+		{name: "unavailable", vtErr: virustotal.ErrProviderUnavailable, wantErr: ErrVirusTotalUnavailable},
+	}
+
+	verifier := &identityVerifier{identity: reports.Identity{Role: "investigator"}}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := &fakeVirusTotalProvider{err: tc.vtErr}
+			svc := NewService(&dashboardRepository{}, verifier, WithVirusTotalProvider(provider))
+			_, err := svc.CheckVirusTotal(context.Background(), "valid-token", "example.com")
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestCheckVirusTotalAuth(t *testing.T) {
+	provider := &fakeVirusTotalProvider{}
+
+	t.Run("unauthorized", func(t *testing.T) {
+		verifier := &identityVerifier{err: reports.ErrUnauthorized}
+		svc := NewService(&dashboardRepository{}, verifier, WithVirusTotalProvider(provider))
+		_, err := svc.CheckVirusTotal(context.Background(), "", "example.com")
+		if !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("error = %v, want ErrUnauthorized", err)
+		}
+	})
+
+	t.Run("non-investigator forbidden", func(t *testing.T) {
+		verifier := &identityVerifier{identity: reports.Identity{Role: "masyarakat"}}
+		svc := NewService(&dashboardRepository{}, verifier, WithVirusTotalProvider(provider))
+		_, err := svc.CheckVirusTotal(context.Background(), "user-token", "example.com")
+		if !errors.Is(err, ErrForbidden) {
+			t.Fatalf("error = %v, want ErrForbidden", err)
+		}
+	})
 }

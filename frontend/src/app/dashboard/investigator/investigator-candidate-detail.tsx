@@ -15,6 +15,7 @@ import {
 } from "../../../lib/api/investigator-dashboard";
 import { createClient } from "../../../lib/supabase/client";
 import InvestigatorReportList from "./investigator-report-list";
+import InvestigatorVirusTotalPanel from "./investigator-virustotal-panel";
 
 const categoryLabels: Record<string, string> = {
   online_gambling: "Judi Online",
@@ -179,6 +180,8 @@ export default function InvestigatorCandidateDetail({ domain }: { domain: string
               </p>
             )}
           </section>
+
+          <InvestigatorVirusTotalPanel initialDomain={candidate.domain} />
 
           <section className="investigator-dashboard-section">
             <div className="investigator-section-heading">

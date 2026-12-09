@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"laporaman/backend/internal/investigator"
+	"laporaman/backend/internal/virustotal"
 )
 
 type fakeInvestigatorDashboardService struct {
@@ -19,7 +20,22 @@ type fakeInvestigatorDashboardService struct {
 	filter          investigator.ReportListFilter
 	candidateFilter investigator.CandidateListFilter
 	candidateDomain string
+	vtDomain        string
+	vtResult        investigator.VirusTotalCheckResult
 	reviewRequest   investigator.UpdateReviewRequest
+}
+
+func (service *fakeInvestigatorDashboardService) CheckVirusTotal(
+	_ context.Context,
+	token string,
+	domain string,
+) (investigator.VirusTotalCheckResult, error) {
+	service.token = token
+	service.vtDomain = domain
+	if service.err != nil {
+		return investigator.VirusTotalCheckResult{}, service.err
+	}
+	return service.vtResult, nil
 }
 
 func (service *fakeInvestigatorDashboardService) Dashboard(
@@ -481,5 +497,76 @@ func TestInvestigatorReportReviewHandlerRejectsUnknownRequestFieldsAndMapsConfli
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusConflict {
 		t.Fatalf("conflict status = %d, want %d", response.Code, http.StatusConflict)
+	}
+}
+
+func TestCheckVirusTotalHandler(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	t.Run("success", func(t *testing.T) {
+		svc := &fakeInvestigatorDashboardService{
+			vtResult: investigator.VirusTotalCheckResult{
+				Domain:     "example.com",
+				Found:      true,
+				Reputation: 0,
+				Stats:      virustotal.AnalysisStats{Harmless: 55},
+			},
+		}
+		router := gin.New()
+		router.POST("/api/v1/investigator/virustotal/check", NewInvestigatorDashboardHandler(svc).CheckVirusTotal)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/investigator/virustotal/check", strings.NewReader(`{"domain":"example.com"}`))
+		req.Header.Set("Authorization", "Bearer inv-token")
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+
+		if res.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", res.Code, http.StatusOK)
+		}
+		if svc.vtDomain != "example.com" {
+			t.Fatalf("vtDomain = %q, want example.com", svc.vtDomain)
+		}
+	})
+
+	t.Run("unauthorized without token", func(t *testing.T) {
+		router := gin.New()
+		router.POST("/api/v1/investigator/virustotal/check", NewInvestigatorDashboardHandler(&fakeInvestigatorDashboardService{}).CheckVirusTotal)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/investigator/virustotal/check", strings.NewReader(`{"domain":"example.com"}`))
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+
+		if res.Code != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want %d", res.Code, http.StatusUnauthorized)
+		}
+	})
+
+	errorCases := []struct {
+		name     string
+		svcErr   error
+		wantCode int
+	}{
+		{name: "forbidden", svcErr: investigator.ErrForbidden, wantCode: http.StatusForbidden},
+		{name: "invalid domain", svcErr: investigator.ErrInvalidCandidateDomain, wantCode: http.StatusBadRequest},
+		{name: "not found", svcErr: investigator.ErrVirusTotalNotFound, wantCode: http.StatusNotFound},
+		{name: "rate limited", svcErr: investigator.ErrVirusTotalRateLimited, wantCode: http.StatusTooManyRequests},
+		{name: "timeout", svcErr: investigator.ErrVirusTotalTimeout, wantCode: http.StatusGatewayTimeout},
+		{name: "unavailable", svcErr: investigator.ErrVirusTotalUnavailable, wantCode: http.StatusServiceUnavailable},
+	}
+
+	for _, tc := range errorCases {
+		t.Run(tc.name, func(t *testing.T) {
+			router := gin.New()
+			router.POST("/api/v1/investigator/virustotal/check", NewInvestigatorDashboardHandler(&fakeInvestigatorDashboardService{err: tc.svcErr}).CheckVirusTotal)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/investigator/virustotal/check", strings.NewReader(`{"domain":"example.com"}`))
+			req.Header.Set("Authorization", "Bearer inv-token")
+			res := httptest.NewRecorder()
+			router.ServeHTTP(res, req)
+
+			if res.Code != tc.wantCode {
+				t.Fatalf("status = %d, want %d", res.Code, tc.wantCode)
+			}
+		})
 	}
 }

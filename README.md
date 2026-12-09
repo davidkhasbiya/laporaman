@@ -1,114 +1,93 @@
-# LaporAman 🛡️
+# LaporAman
 
-**Internet Lebih Aman Dimulai dari Kita.**
-
-LaporAman adalah platform pemeriksaan dan pelaporan website mencurigakan berbasis AI yang membantu masyarakat mengenali indikasi website berbahaya, seperti judi online, phishing, dan penipuan digital.
-
-Melalui pemeriksaan website, analisis AI, dan pelaporan masyarakat, LaporAman bertujuan meningkatkan kesadaran serta mendorong kolaborasi dalam menciptakan lingkungan internet yang lebih aman.
-
-> LaporAman membantu mengenali indikasi risiko website. Hasil pemeriksaan bukan keputusan hukum dan tidak menjamin suatu website sepenuhnya aman.
+**LaporAman** adalah platform web untuk pelaporan dan pemeriksaan website atau domain yang mencurigakan (seperti phishing, penipuan digital, dan situs berbahaya lainnya), dilengkapi dengan alur investigasi terstruktur serta integrasi analisis reputasi domain eksternal melalui VirusTotal API.
 
 ---
 
-## 🎯 Latar Belakang
+## Tujuan
 
-Internet memberikan banyak kemudahan, tetapi juga menjadi tempat berkembangnya berbagai aktivitas ilegal dan penipuan digital.
+- Menyediakan kanal pelaporan website mencurigakan yang mudah diakses oleh masyarakat.
+- Membantu masyarakat melacak status tindak lanjut laporan secara transparan.
+- Memberikan workspace khusus bagi **Investigator** untuk meninjau laporan, memetakan kandidat domain bermasalah, dan memeriksa indikator reputasi domain melalui VirusTotal.
 
-Masyarakat sering kesulitan membedakan website yang terpercaya dengan website yang berpotensi membahayakan. Selain itu, belum semua orang mengetahui cara melaporkan website mencurigakan dengan informasi yang terstruktur.
+---
 
-LaporAman hadir untuk membantu masyarakat melakukan pemeriksaan awal dan menyampaikan laporan melalui satu platform yang mudah digunakan.
+## Fitur Utama
 
-## ✨ Fitur Utama
+### Fitur Publik & Masyarakat
+- **Pemeriksaan Website (`/periksa`)**: Memeriksa domain berdasarkan data laporan internal LaporAman.
+- **Pelaporan Website (`/laporkan`)**: Mengirimkan laporan URL/domain mencurigakan beserta kategori dan deskripsi.
+- **Pelacakan Laporan (`/lacak`)**: Melacak status laporan menggunakan kode pelacakan.
+- **Dashboard Masyarakat (`/dashboard/masyarakat`)**: Melihat daftar laporan pribadi, detail laporan, dan mengelola profil.
 
-| Fitur | Deskripsi |
-|---|---|
-| Pemeriksaan Website | Memeriksa alamat website untuk menemukan indikasi mencurigakan. |
-| Analisis AI | Membantu menjelaskan hasil pemeriksaan menggunakan bahasa yang mudah dipahami. |
-| Pelaporan Masyarakat | Memungkinkan pengguna melaporkan website yang diduga melakukan aktivitas ilegal. |
-| Bukti Laporan | Mendukung penyertaan informasi dan bukti yang relevan. |
-| Pelacakan Laporan | Membantu pengguna mengetahui perkembangan laporan. |
-| Dashboard Investigator | Membantu petugas meninjau dan mengelola laporan yang masuk. |
+### Fitur Investigator
+- **Dashboard Investigator (`/dashboard/investigator`)**: Ringkasan statistik laporan, daftar laporan terbaru, dan kandidat domain.
+- **Manajemen & Review Laporan (`/dashboard/investigator/laporan`)**: Filter, pagination, detail laporan, serta pembaruan status peninjauan dan catatan review.
+- **Kandidat Domain (`/dashboard/investigator/kandidat/[domain]`)**: Agregasi laporan per domain, riwayat peninjauan, dan **Analisis Reputasi VirusTotal** (reputation score, statistik `malicious`, `suspicious`, `harmless`, `undetected`, `timeout`, dan waktu analisis terakhir).
 
-## 🎯 Kategori Website
+---
 
-LaporAman berfokus pada beberapa kategori:
+## Tech Stack
 
-- Judi online.
-- Phishing atau pencurian informasi.
-- Penipuan digital.
-- Aktivitas ilegal lainnya yang relevan dan didukung informasi.
+- **Frontend**: Next.js 16, React 19, TypeScript, Tailwind CSS, Lucide React
+- **Backend**: Go, Gin (`github.com/gin-gonic/gin`), `godotenv`
+- **Database & Auth**: Supabase (PostgreSQL + Supabase Auth)
+- **Integrasi Eksternal**: VirusTotal API v3 (`GET /api/v3/domains/{domain}`)
 
-## 🛠️ Tech Stack
+---
 
-### Frontend
-- Next.js
-- TypeScript
-- Tailwind CSS
-- shadcn/ui
-- Lucide React
-
-### Backend
-- Golang
-- Gin Framework
-- PostgreSQL
-
-### Database & Authentication
-- Supabase
-- Supabase Auth
-- Supabase Storage
-
-### AI & Website Intelligence
-- Gemini API
-- RDAP dan DNS
-- Layanan pemeriksaan website eksternal sesuai ketersediaan dan batas penggunaan.
-
-### Deployment
-- Vercel — Frontend
-- Render — Backend
-
-## 🏗️ Project Structure
+## Struktur Repository
 
 ```text
 laporaman/
-│
-├── frontend/                 # Aplikasi frontend
-│
-├── backend/                  # REST API menggunakan Go
-│
-├── docs/                     # Dokumentasi proyek
-│   ├── PRD.md
-│   ├── DESIGN.md
-│   ├── DESIGN_SYSTEM.md
-│   ├── TECHNICAL_PLAN.md
-│   └── AI_USAGE.md
-│
-├── .gitignore
-└── README.md
+├── backend/                  # Backend API Go/Gin
+│   ├── cmd/api/              # Entrypoint & environment loader
+│   └── internal/
+│       ├── handler/          # HTTP handlers
+│       ├── investigator/     # Service & domain logic Investigator
+│       ├── reports/          # Service pelaporan & pelacakan
+│       ├── repository/       # Repository Supabase (REST/RPC)
+│       ├── virustotal/       # HTTP client VirusTotal API v3
+│       └── websitecheck/     # Validasi URL/domain & pengecekan internal
+├── frontend/                 # Aplikasi web Next.js
+│   └── src/
+│       ├── app/              # App Router pages & komponen UI
+│       └── lib/              # API client, validasi URL, konfigurasi Supabase
+└── docs/                     # Dokumentasi teknis & integrasi
+    └── VIRUSTOTAL_INTEGRATION.md
 ```
 
-## 🚀 Getting Started
+---
 
-Petunjuk berikut akan dilengkapi seiring implementasi aplikasi.
+## Arsitektur Singkat
 
-### Prerequisites
+1. **Frontend (Next.js)** menangani UI publik dan dashboard terautentikasi menggunakan Supabase Auth (`anon` key).
+2. **Backend (Go/Gin)** memvalidasi Bearer token pengguna ke Supabase Auth, menegakkan otorisasi role (`masyarakat` / `investigator`), mengakses database melalui Supabase Service Role, serta memanggil **VirusTotal API v3** secara server-side.
+3. **API Key & Secret** (`VIRUSTOTAL_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) hanya disimpan dan digunakan di backend.
 
-Pastikan perangkat sudah memiliki:
+---
 
-- Node.js dan npm.
-- Golang.
-- Git.
-- Akun Supabase.
+## Prasyarat
 
-### Installation
+- **Go** (versi 1.22+ direkomendasikan)
+- **Node.js** (versi 20+ direkomendasikan) & **npm**
+- Project **Supabase** aktif (URL, Anon Key, Service Role Key)
+- **VirusTotal API Key** (opsional untuk menjalankan fitur dasar; wajib untuk fitur pemeriksaan VirusTotal)
 
-Clone repository:
+---
+
+## Cara Menjalankan Secara Lokal
+
+### 1. Backend
 
 ```bash
-git clone <REPOSITORY_URL>
-cd laporaman
+cd backend
+go run ./cmd/api
 ```
 
-### Frontend
+Server berjalan secara default di `http://localhost:8080` (health check: `GET /api/health`).
+
+### 2. Frontend
 
 ```bash
 cd frontend
@@ -116,100 +95,56 @@ npm install
 npm run dev
 ```
 
-Frontend akan berjalan pada:
-
-```text
-http://localhost:3000
-```
-
-### Backend
-
-```bash
-cd backend
-go mod download
-go run ./cmd/api
-```
-
-Alamat backend mengikuti konfigurasi port pada environment variable `PORT`.
-
-> Perintah menjalankan backend akan disesuaikan dengan struktur implementasi yang digunakan.
-
-## 🔐 Environment Variables
-
-Simpan konfigurasi rahasia pada file `.env` dan jangan pernah mengunggahnya ke repository publik.
-
-Contoh konfigurasi frontend:
-
-```env
-NEXT_PUBLIC_API_URL=http://localhost:8080/api/v1
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-```
-
-Contoh konfigurasi backend:
-
-```env
-PORT=8080
-SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=
-GEMINI_API_KEY=
-FRONTEND_ORIGINS=http://localhost:3000
-GOOGLE_SAFE_BROWSING_API_KEY=
-VIRUSTOTAL_API_KEY=
-```
-
-**Catatan keamanan:**
-- Jangan membagikan API key atau service role key.
-- `SUPABASE_SERVICE_ROLE_KEY` hanya boleh digunakan di backend.
-- `FRONTEND_ORIGINS` adalah daftar origin frontend yang dipisahkan koma, tanpa wildcard.
-- Pemeriksaan saat ini belum mengintegrasikan Google Safe Browsing atau VirusTotal; API key opsional tersebut belum digunakan dan tidak membuat provider dianggap tersedia.
-- Backend memuat `backend/.env` saat dijalankan dari root repository atau folder `backend`. Environment yang sudah disediakan proses memiliki prioritas atas nilai dalam file.
-- Jangan menyimpan kredensial pengguna dalam repository.
-
-Pemeriksaan domain tersedia di `POST http://localhost:8080/api/v1/check`.
-Migration database
-[`20261202103600_website_check_domain_reports.sql`](docs/migrations/20261202103600_website_check_domain_reports.sql)
-belum dijalankan otomatis. Untuk menerapkannya, buka Supabase Dashboard >
-**SQL Editor**, buat query baru, salin isi file migration tersebut, tinjau
-perubahannya, lalu jalankan secara manual. Jika tabel `reports` sudah pernah
-dibuat di project Supabase, pastikan skemanya sesuai sebelum menjalankan
-migration. Jangan menaruh `SUPABASE_SERVICE_ROLE_KEY` di frontend.
-
-Riwayat dan pembaruan status peninjauan Investigator memerlukan migration
-[`20261203134000_create_report_review_history.sql`](docs/migrations/20261203134000_create_report_review_history.sql).
-Jalankan migration tersebut secara manual di **SQL Editor** pada proyek Supabase
-yang sama sebelum menggunakan detail dan tindakan review Investigator. Pastikan
-migration profil dan laporan sudah diterapkan terlebih dahulu. Migration tidak
-dijalankan otomatis oleh aplikasi dan tidak mengubah policy RLS `reports`.
-
-## 📚 Documentation
-
-Dokumentasi pengembangan LaporAman:
-
-| Dokumen | Deskripsi |
-|---|---|
-| [PRD](docs/PRD.md) | Kebutuhan dan ruang lingkup produk |
-| [Design](docs/DESIGN.md) | Konsep dan rancangan antarmuka |
-| [Design System](docs/DESIGN_SYSTEM.md) | Warna, typography, ikon, dan pedoman visual |
-| [Technical Plan](docs/TECHNICAL_PLAN.md) | Arsitektur dan perencanaan teknis |
-| [AI Usage](docs/AI_USAGE.md) | Dokumentasi penggunaan AI selama pengembangan |
-
-## ⚠️ Disclaimer
-
-LaporAman merupakan alat bantu pemeriksaan dan pelaporan awal.
-
-- Hasil analisis AI dapat memiliki keterbatasan dan kemungkinan kesalahan.
-- Website yang tidak menunjukkan indikator risiko belum tentu sepenuhnya aman.
-- Status pemeriksaan internal LaporAman bukan keputusan resmi pemerintah atau penyelenggara kompetisi.
-- Pengguna dianjurkan untuk tidak mengakses website yang mencurigakan atau memberikan informasi pribadi dan kredensial.
-- Pemeriksaan dilakukan melalui mekanisme yang sah dan tidak melibatkan peretasan atau tindakan tanpa izin.
-
-## 👨‍💻 Development
-
-LaporAman dikembangkan secara individu untuk mengikuti **Hackathon Berantas Web Ilegal di Indo — IMPHNEN 2026**.
-
-Proyek ini dikembangkan dengan dukungan AI sebagai alat bantu dalam proses perencanaan, pemrograman, dan evaluasi. Seluruh implementasi tetap ditinjau dan diuji selama pengembangan.
+Aplikasi berjalan di `http://localhost:3000`.
 
 ---
 
-**LaporAman — Internet Lebih Aman Dimulai dari Kita.**
+## Environment Variables
+
+Jangan pernah menyertakan nilai secret ke dalam repository.
+
+### Backend (`backend/.env`)
+- `PORT` — Port HTTP server (opsional, default `8080`)
+- `GIN_MODE` — Mode Gin (`release` untuk production)
+- `FRONTEND_ORIGINS` — Daftar origin frontend yang diizinkan CORS (dipisah koma)
+- `SUPABASE_URL` — URL project Supabase
+- `SUPABASE_SERVICE_ROLE_KEY` — Service role key Supabase (**secret**)
+- `VIRUSTOTAL_API_KEY` — API key VirusTotal v3 (**secret**)
+
+### Frontend (`frontend/.env.local`)
+- `NEXT_PUBLIC_API_URL` — Base URL backend API (contoh lokal: `http://localhost:8080/api/v1`)
+- `NEXT_PUBLIC_SUPABASE_URL` — URL project Supabase
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Anon/publishable key Supabase
+
+---
+
+## Testing
+
+### Backend
+```bash
+cd backend
+go test ./...
+```
+
+### Frontend
+```bash
+cd frontend
+npm run lint
+npx tsc --noEmit
+npm run build
+```
+
+---
+
+## Status Deployment
+
+- **Status saat ini**: **Belum deployed** (berjalan di lingkungan lokal).
+- **Target arsitektur deployment**: Frontend di **Vercel**, Backend di **Render**, dan Database/Auth di **Supabase**.
+
+---
+
+## Catatan Keamanan
+
+- File `.env`, `.env.*`, dan `.env.local` diabaikan oleh `.gitignore` dan tidak boleh di-commit ke Git.
+- `SUPABASE_SERVICE_ROLE_KEY` dan `VIRUSTOTAL_API_KEY` hanya boleh berada di environment backend dan tidak pernah diekspos ke bundle frontend atau log.
+- Hasil VirusTotal berfungsi sebagai indikator reputasi eksternal dan bukan vonis final.
