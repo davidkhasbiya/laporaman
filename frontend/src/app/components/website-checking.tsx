@@ -119,8 +119,9 @@ export function WebsiteCheckingForm({ initialUrl }: WebsiteCheckingFormProps) {
         setSubmittedUrl(validation.url);
 
         try {
-            const apiBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1")
+            const rawBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1")
                 .replace(/\/+$/, "");
+            const apiBase = rawBase.endsWith("/api/v1") ? rawBase : `${rawBase}/api/v1`;
             const response = await fetch(`${apiBase}/check`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
